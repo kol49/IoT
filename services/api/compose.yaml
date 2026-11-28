@@ -1,0 +1,48 @@
+name: designspace-api
+services:
+  migrate:
+    image: postgres:17-alpine
+    profiles: [tools]
+    environment:
+      PGHOST: db
+      PGDATABASE: designspace
+      PGUSER: postgres
+    volumes:
+      - ./migrations:/migrations:ro
+      - ./secrets/db-password:/run/secrets/api_password:ro
+      - ../../infrastructure/storage/secrets/admin-password:/run/secrets/admin_password:ro
+    entrypoint: ["sh", "/migrations/apply.sh"]
+    networks: [storage]
+  api:
+    build: ./app
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      PGHOST: db
+      PGDATABASE: designspace
+      PGUSER: designspace_api
+    volumes:
+      - ./secrets/db-password:/run/secrets/api_password:ro
+      - ./secrets/accounts.json:/run/secrets/accounts.json:ro
+    networks: [storage, web]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      options: {max-size: "5m", max-file: "3"}
+  check:
+    profiles: [tools]
+    build: ./app
+    command: ["python", "check.py"]
+    environment:
+      API_URL: http://api:8000
+    volumes:
+      - ./secrets/token:/run/secrets/token:ro
+    networks: [web]
+networks:
+  storage:
+    external: true
+    name: designspace-storage_storage
+  web:

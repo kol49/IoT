@@ -4,3 +4,4 @@ __pycache__/
 infrastructure/mqtt/secrets/
 infrastructure/storage/secrets/
 infrastructure/storage/backups/
+services/api/secrets/
