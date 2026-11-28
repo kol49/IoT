@@ -20,6 +20,8 @@ Business context, C4 architecture, Docker-based MQTT infrastructure, and a devic
 
 - [Task #6 — Web server and REST API](services/api/README.md): FastAPI, bearer authentication, workspace queries, profiles, alerts, and OpenAPI documentation.
 
+- [Task #7 — Cloud cost calculator](docs/costs/README.md): Azure budget for 1,000 devices and 300 customers, itemized rates, workload assumptions, and reproducible calculations.
+
 ## C4 architecture diagrams
 
 These images capture the Task #2 proposal. Task #3 replaces device-to-API HTTPS ingestion with an MQTT broker and backend subscriber; see the infrastructure documentation for the updated flow.
