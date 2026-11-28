@@ -1,0 +1,70 @@
+name: designspace-storage
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: designspace
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [admin_password, app_password]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d designspace"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [storage]
+  ingest:
+    build: ./app
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGDATABASE: designspace
+      PGUSER: designspace_app
+      MQTT_HOST: broker
+    secrets: [app_password]
+    volumes:
+      - ../mqtt/secrets/ca.crt:/app/ca.crt:ro
+      - ../mqtt/secrets/clients.json:/app/clients.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [storage, mqtt]
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "3"
+  check:
+    profiles: [tools]
+    build: ./app
+    command: ["python", "-u", "check.py"]
+    environment:
+      PGHOST: db
+      PGDATABASE: designspace
+      PGUSER: designspace_app
+      MQTT_HOST: broker
+    secrets: [app_password]
+    volumes:
+      - ../mqtt/secrets/ca.crt:/app/ca.crt:ro
+      - ../mqtt/secrets/clients.json:/app/clients.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [storage, mqtt]
+secrets:
+  admin_password:
+    file: ./secrets/admin-password
+  app_password:
+    file: ./secrets/app-password
+volumes:
+  pg-data:
+networks:
+  storage:
+    internal: true
+  mqtt:
+    external: true
+    name: designspace-mqtt_default
