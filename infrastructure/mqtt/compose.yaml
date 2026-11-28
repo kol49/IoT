@@ -31,5 +31,29 @@ services:
     depends_on:
       broker:
         condition: service_healthy
+  device:
+    profiles: [tools]
+    build: ../../device/simulator
+    environment:
+      MQTT_HOST: broker
+      SCENARIO: ${SCENARIO:-normal}
+    volumes:
+      - ./secrets/ca.crt:/app/ca.crt:ro
+      - ./secrets/clients.json:/app/clients.json:ro
+    depends_on:
+      broker:
+        condition: service_healthy
+  cloud:
+    profiles: [tools]
+    build: ../../device/simulator
+    entrypoint: ["python", "-u", "cloud_console.py"]
+    environment:
+      MQTT_HOST: broker
+    volumes:
+      - ./secrets/ca.crt:/app/ca.crt:ro
+      - ./secrets/clients.json:/app/clients.json:ro
+    depends_on:
+      broker:
+        condition: service_healthy
 volumes:
   broker-data:

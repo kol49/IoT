@@ -80,11 +80,11 @@ The simulator sends explicitly labeled simulated readings every 30 seconds. Stop
 
 | Account | Permission |
 | --- | --- |
-| `device-01` | Publish only to `designspace/workspaces/studio-01/devices/device-01/telemetry`. |
-| `backend` | Read `designspace/workspaces/studio-01/devices/+/telemetry`. |
+| `device-01` | Publish to its own `telemetry`, `status` and `events`; read its own `config` and `commands` (under `designspace/workspaces/studio-01/devices/device-01/`). |
+| `backend` | Read `telemetry`, `status` and `events` of `designspace/workspaces/studio-01/devices/+/`; read/write `config`; write `commands`. |
 | `health` | Read only `$SYS/broker/version` for readiness. |
 
-Passwords are generated independently and stored locally in `secrets/clients.json`; never paste them into Git or the documentation. Additional devices need their own credentials and explicit ACL entries. This MVP provisions a single workspace and sensor, matching the business scope.
+Task #4 added the `status`, `events`, `config` and `commands` topics; see the [device simulator](../../device/simulator/README.md). Passwords are generated independently and stored locally in `secrets/clients.json`; never paste them into Git or the documentation. Additional devices need their own credentials and explicit ACL entries. This MVP provisions a single workspace and sensor, matching the business scope.
 
 Example JSON:
 

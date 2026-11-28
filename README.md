@@ -6,7 +6,7 @@ A desk-mounted sensor measures ambient light, temperature, and humidity. A dashb
 
 ## Project status
 
-Business context, C4 architecture, and Docker-based MQTT infrastructure are available. The sensor firmware, backend application, and dashboard remain planned.
+Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. The sensor firmware for real hardware, backend application, and dashboard remain planned.
 
 ## Documentation
 
@@ -14,6 +14,7 @@ Business context, C4 architecture, and Docker-based MQTT infrastructure are avai
 - [Task #2 — C4 architecture](docs/architecture/README.md): System Context and Container diagrams, proposed technologies, and architecture decisions.
 
 - [Task #3 — MQTT broker infrastructure](infrastructure/mqtt/README.md): Docker setup, TLS, authentication, topic permissions, simulator, and integration checks.
+- [Task #4 — IoT device simulator](device/simulator/README.md): realistic sensor readings, status and Last Will, retained profile/interval configuration, commands with acknowledgements, offline buffering, and demo scenarios.
 
 ## C4 architecture diagrams
 

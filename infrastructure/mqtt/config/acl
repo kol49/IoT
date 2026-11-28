@@ -1,8 +1,18 @@
+# Device: sends telemetry/status/events; receives only its own config and commands.
 user device-01
 topic write designspace/workspaces/studio-01/devices/device-01/telemetry
+topic write designspace/workspaces/studio-01/devices/device-01/status
+topic write designspace/workspaces/studio-01/devices/device-01/events
+topic read designspace/workspaces/studio-01/devices/device-01/config
+topic read designspace/workspaces/studio-01/devices/device-01/commands
 
+# Backend: reads what devices send; writes configuration (retained) and commands.
 user backend
 topic read designspace/workspaces/studio-01/devices/+/telemetry
+topic read designspace/workspaces/studio-01/devices/+/status
+topic read designspace/workspaces/studio-01/devices/+/events
+topic readwrite designspace/workspaces/studio-01/devices/+/config
+topic write designspace/workspaces/studio-01/devices/+/commands
 
 user health
 topic read $SYS/broker/version

@@ -101,6 +101,27 @@ def test():
         publish(device, TOPIC, sample())
         assert not leaked.wait(2), 'Write-only device received telemetry'
         print('PASS: write-only device cannot read telemetry')
+        # Task #4 downlink: backend -> device commands, device -> backend events.
+        base = TOPIC.rsplit('/', 1)[0]
+        commands, events = f'{base}/commands', f'{base}/events'
+        got_command, got_event = threading.Event(), threading.Event()
+        device.on_message = lambda c, u, m: m.topic == commands and got_command.set()
+        backend.on_message = lambda c, u, m: m.topic == events and got_event.set()
+        for client, topic in ((device, commands), (backend, events)):
+            ok = threading.Event()
+            client.on_subscribe = lambda c, u, mid, reasons, p, ok=ok: \
+                all(not r.is_failure for r in reasons) and ok.set()
+            client.subscribe(topic, qos=1)
+            assert ok.wait(10), f'Subscription to {topic} not acknowledged'
+        publish(backend, commands, json.dumps({'command_id': str(uuid.uuid4()), 'command': 'read_now',
+                                               'issued_at': datetime.now(timezone.utc).isoformat()}))
+        assert got_command.wait(10), 'Command did not reach device'
+        publish(device, events, json.dumps({'type': 'command_ack', 'status': 'accepted'}))
+        assert got_event.wait(10), 'Device event did not reach backend'
+        print('PASS: backend command reaches device and device acknowledgement reaches backend')
+        publish(device, commands, sample(), allowed=False)
+        publish(device, f'{base}/config', sample(), allowed=False)
+        print('PASS: device cannot publish its own commands or configuration')
         print('ALL MQTT CHECKS PASSED')
     finally:
         for client in clients:
@@ -122,7 +143,8 @@ def simulate():
 def listen():
     client = connect('backend')
     client.on_message = lambda c, u, m: print(m.topic, m.payload.decode())
-    client.subscribe('designspace/workspaces/studio-01/devices/+/telemetry', qos=1)
+    client.subscribe([(f'designspace/workspaces/studio-01/devices/+/{kind}', 1)
+                      for kind in ('telemetry', 'status', 'events')])
     try:
         while True:
             time.sleep(1)
