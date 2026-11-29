@@ -6,7 +6,7 @@ A desk-mounted sensor measures ambient light, temperature, and humidity. A dashb
 
 ## Project status
 
-Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. A web dashboard displays current conditions, 24-hour history, status and alerts, and manages activity profiles through the API. Real sensor firmware and full account/device provisioning remain planned.
+Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. A web dashboard displays current conditions, 24-hour history, status and alerts, and manages activity profiles through the API. Terraform code creates the Azure environment and starts the whole stack on a VM. Real sensor firmware and full account/device provisioning remain planned.
 
 ## Documentation
 
@@ -23,6 +23,8 @@ Business context, C4 architecture, Docker-based MQTT infrastructure, and a devic
 - [Task #7 — Cloud cost calculator](docs/costs/README.md): Azure budget for 1,000 devices and 300 customers, itemized rates, workload assumptions, and reproducible calculations.
 
 - [Task #8 — Frontend dashboard](services/frontend/README.md): browser dashboard for current readings, 24-hour history with gaps, sensor status, alerts, and profile management on top of the REST API; Docker/nginx deployment, mock API, and browser tests.
+
+- [Bonus Task #9 — Infrastructure as Code](infrastructure/terraform/README.md): Terraform for an Azure VM, network and SSH-only security group; first-boot provisioning starts the MQTT broker, storage, API, dashboard and simulator.
 
 ## C4 architecture diagrams
 

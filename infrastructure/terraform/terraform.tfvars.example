@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (ignored by Git) and adjust.
+
+# Your public IP address with /32. Find it at https://ifconfig.me in the browser of the computer you
+# will connect from. Add the Azure Cloud Shell address too if you also connect from Cloud Shell.
+ssh_allowed_cidrs = ["203.0.113.10/32"]
+
+# A region allowed by your subscription's policy (Azure for Students limits regions).
+location = "westeurope"
+
+# Standard_B2s for a demo; Standard_D2as_v5 matches the Task #7 application VM.
+vm_size = "Standard_B2s"
+
+# Task #4 scenario started on the VM: normal, dim, warm, dropout or none.
+simulator_scenario = "dim"

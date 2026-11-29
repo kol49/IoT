@@ -1,0 +1,90 @@
+#!/bin/bash
+# DesignSpace first-boot provisioning (Task #9), rendered by Terraform templatefile().
+# Runs once as root on the first boot. It repeats the documented start steps of
+# Tasks #3, #5, #6, #8 and #4 on the VM; nothing in those tasks is changed.
+# Progress: /var/log/designspace-setup.log   Result: /var/lib/designspace/status
+set -euo pipefail
+
+LOG=/var/log/designspace-setup.log
+STATE_DIR=/var/lib/designspace
+APP_DIR=/opt/designspace
+mkdir -p "$STATE_DIR"
+exec >>"$LOG" 2>&1
+
+step() { echo; echo "=== $(date -u +%FT%TZ) $*"; echo "$*" > "$STATE_DIR/status"; }
+fail() { echo "FAILED: $1" > "$STATE_DIR/status"; echo "FAILED at line $1 - see $LOG"; }
+trap 'fail $LINENO' ERR
+
+step "Installing base packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y ca-certificates curl gnupg lsb-release git openssl python3
+
+step "Installing Docker Engine and the Compose plugin"
+# Docker's official apt repository, as in course exercise 18 (docker-setup.sh)
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update -y
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+usermod -aG docker "${admin_username}"
+# The project scripts (backup.sh, prune.sh) call the standalone `docker-compose` name used on macOS.
+cat > /usr/local/bin/docker-compose <<'SHIM'
+#!/bin/sh
+exec docker compose "$@"
+SHIM
+chmod 755 /usr/local/bin/docker-compose
+
+step "Cloning ${repository_url} (${repository_ref})"
+git clone --depth 1 --branch "${repository_ref}" "${repository_url}" "$APP_DIR"
+cd "$APP_DIR"
+
+step "Task #3: MQTT broker"
+sh infrastructure/mqtt/setup.sh
+docker compose -f infrastructure/mqtt/compose.yaml up -d --wait broker
+
+step "Task #5: PostgreSQL storage and MQTT ingestion"
+sh infrastructure/storage/setup.sh
+docker compose -f infrastructure/storage/compose.yaml up -d --build --wait
+
+step "Task #6: REST API"
+sh services/api/setup.sh
+docker compose -f services/api/compose.yaml --profile tools run --rm migrate
+docker compose -f services/api/compose.yaml up -d --build --wait api
+
+step "Task #8: dashboard"
+docker compose -f services/frontend/compose.yaml up -d --wait
+
+if [ "${simulator_scenario}" != "none" ]; then
+  step "Task #4: device simulator (scenario ${simulator_scenario})"
+  docker compose -f infrastructure/mqtt/compose.yaml --profile tools build device
+  docker compose -f infrastructure/mqtt/compose.yaml --profile tools run -d \
+    --name designspace-device device --scenario "${simulator_scenario}"
+fi
+
+step "Integration checks"
+CHECKS="$STATE_DIR/checks.txt"
+: > "$CHECKS"
+run_check() {
+  name=$1; shift
+  if "$@" >>"$LOG" 2>&1; then echo "PASS $name" >> "$CHECKS"; else echo "FAIL $name" >> "$CHECKS"; fi
+}
+run_check "Task 3 MQTT" docker compose -f infrastructure/mqtt/compose.yaml --profile tools run --build --rm client test
+run_check "Task 5 storage" docker compose -f infrastructure/storage/compose.yaml --profile tools run --build --rm check
+run_check "Task 6 API" docker compose -f services/api/compose.yaml --profile tools run --build --rm check
+run_check "Task 8 dashboard" curl -fsS -o /dev/null http://127.0.0.1:8080/
+cat "$CHECKS"
+
+# The administrator account owns the checkout, so it can run the documented commands and read the API token.
+chown -R "${admin_username}:${admin_username}" "$APP_DIR"
+trap - ERR
+if grep -q '^FAIL' "$CHECKS"; then
+  echo "READY WITH FAILED CHECKS - see $CHECKS" > "$STATE_DIR/status"
+else
+  echo "READY" > "$STATE_DIR/status"
+fi
+step_done=$(cat "$STATE_DIR/status")
+echo "=== $(date -u +%FT%TZ) $step_done"
