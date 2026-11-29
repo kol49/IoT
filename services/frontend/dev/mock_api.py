@@ -5,7 +5,8 @@ routes and response shapes. Readings come from the Task #4 environment model
 (device/simulator/environment.py) and alerts from the Task #6 rule engine
 (services/api/app/logic.py), so the numbers behave like the real system.
 
-    python services/frontend/dev/mock_api.py            # http://127.0.0.1:8090, token: demo-token
+    pip install PyJWT                                   # once (JWT, Task #10)
+    python services/frontend/dev/mock_api.py            # http://127.0.0.1:8090, API key: demo-token
 
 Everything is in memory and clearly simulated. Use the real stack for the actual demo.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import secrets
 import sys
 import threading
 import uuid
@@ -28,6 +30,10 @@ PUBLIC = REPO / 'services' / 'frontend' / 'public'
 sys.path[:0] = [str(REPO / 'device' / 'simulator'), str(REPO / 'services' / 'api' / 'app')]
 from environment import WorkspaceEnvironment  # noqa: E402  (Task #4)
 from logic import alerts as evaluate_alerts, fresh, status  # noqa: E402  (Task #6)
+try:
+    from auth import AuthError, issue_token, verify_token  # noqa: E402  (Task #10, needs PyJWT)
+except ImportError as exc:  # pragma: no cover
+    sys.exit(f'{exc}. Install PyJWT first: pip install PyJWT')
 
 WORKSPACE = {'account_id': 'designer-01', 'workspace_id': 'studio-01', 'device_id': 'device-01',
              'workspace_name': 'DesignSpace studio (mock data)', 'timezone': 'Europe/Warsaw'}
@@ -115,7 +121,9 @@ def check_profile(body):
 
 class Handler(SimpleHTTPRequestHandler):
     store: Store
-    token: str
+    token: str              # the account API key accepted by /api/v1/auth/token
+    jwt_key: bytes
+    jwt_ttl: timedelta
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
@@ -143,10 +151,26 @@ class Handler(SimpleHTTPRequestHandler):
             return None
 
     def authorized(self):
-        if self.headers.get('Authorization') == f'Bearer {self.token}':
-            return True
+        """Accept only JWTs issued by /api/v1/auth/token, like the real API (Task #10)."""
+        header = self.headers.get('Authorization') or ''
+        if header.lower().startswith('bearer '):
+            try:
+                verify_token(header[7:], self.jwt_key, [WORKSPACE])
+                return True
+            except AuthError as exc:
+                self.send_json(HTTPStatus.UNAUTHORIZED, {'detail': str(exc)})
+                return False
         self.send_json(HTTPStatus.UNAUTHORIZED, {'detail': 'Valid bearer token required'})
         return False
+
+    def issue(self):
+        body = self.body()
+        if not isinstance(body, dict) or set(body) != {'api_key'} or not isinstance(body['api_key'], str):
+            return self.send_json(*validation_error('Expected exactly "api_key"'))
+        if body['api_key'] != self.token:
+            return self.send_json(HTTPStatus.UNAUTHORIZED, {'detail': 'Invalid API key'})
+        token, expires_in = issue_token(WORKSPACE, self.jwt_key, self.jwt_ttl)
+        return self.send_json(HTTPStatus.OK, {'access_token': token, 'token_type': 'bearer', 'expires_in': expires_in})
 
     def route(self, method):
         url = urlparse(self.path)
@@ -156,6 +180,8 @@ class Handler(SimpleHTTPRequestHandler):
         if parts[:2] != ['api', 'v1']:
             return SimpleHTTPRequestHandler.do_GET(self) if method == 'GET' else \
                 self.send_json(HTTPStatus.NOT_FOUND, {'detail': 'Not Found'})
+        if parts[2:] == ['auth', 'token'] and method == 'POST':
+            return self.issue()
         if not self.authorized():
             return
         s = self.store
@@ -280,7 +306,8 @@ class Handler(SimpleHTTPRequestHandler):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', type=int, default=8090)
-    ap.add_argument('--token', default='demo-token')
+    ap.add_argument('--token', default='demo-token', help='account API key exchanged for JWTs')
+    ap.add_argument('--jwt-ttl', type=int, default=900, help='JWT lifetime in seconds (the real API uses 15 minutes)')
     ap.add_argument('--seed', type=int, default=4)
     ap.add_argument('--no-gap', action='store_true', help='do not simulate a 40-minute outage in the history')
     ap.add_argument('--offline', action='store_true', help='stop readings 12 minutes ago (offline status demo)')
@@ -288,8 +315,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
     Handler.store = Store(args.seed, not args.no_gap, args.offline, args.demo)
     Handler.token = args.token
+    Handler.jwt_key = secrets.token_hex(32).encode()     # new signing key per run
+    Handler.jwt_ttl = timedelta(seconds=args.jwt_ttl)
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
-    print(f'Mock DesignSpace API + dashboard: http://127.0.0.1:{args.port}  (token: {args.token})', flush=True)
+    print(f'Mock DesignSpace API + dashboard: http://127.0.0.1:{args.port}  (API key: {args.token})', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

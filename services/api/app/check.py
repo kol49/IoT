@@ -1,4 +1,5 @@
 """HTTP integration checks. Creates and removes only a uniquely named test profile."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -7,12 +8,13 @@ import urllib.error
 from uuid import uuid4
 
 BASE=os.environ.get('API_URL','http://api:8000')
-TOKEN=Path('/run/secrets/token').read_text().strip()
+API_KEY=Path('/run/secrets/token').read_text().strip()   # provisioned account API key
+TOKEN=None                                                # JWT obtained below (Task #10)
 
 
-def request(path,method='GET',body=None,expected=200,auth=True):
+def request(path,method='GET',body=None,expected=200,auth=True,bearer=None):
     headers={'Content-Type':'application/json'}
-    if auth: headers['Authorization']='Bearer '+TOKEN
+    if auth: headers['Authorization']='Bearer '+(bearer or TOKEN)
     req=urllib.request.Request(BASE+path,data=json.dumps(body).encode() if body is not None else None,
         headers=headers,method=method)
     try:
@@ -23,8 +25,26 @@ def request(path,method='GET',body=None,expected=200,auth=True):
     assert code==expected, (path,code,raw[:300])
     return json.loads(raw) if raw else None
 
+def b64(data):
+    return base64.urlsafe_b64encode(json.dumps(data).encode()).rstrip(b'=').decode()
+
+
 request('/health/ready',auth=False)
 request('/api/v1/workspace',expected=401,auth=False)
+# Task #10: API key -> short-lived JWT; the API key itself is not a bearer credential.
+request('/api/v1/auth/token','POST',{'api_key':'wrong-'+API_KEY},401,auth=False)
+issued=request('/api/v1/auth/token','POST',{'api_key':API_KEY},auth=False)
+assert issued['token_type']=='bearer' and 60<=issued['expires_in']<=86400, issued
+TOKEN=issued['access_token']
+assert TOKEN.count('.')==2 and API_KEY not in TOKEN
+request('/api/v1/workspace',expected=401,bearer=API_KEY)
+header,payload,signature=TOKEN.split('.')
+unsigned=b64({'alg':'none','typ':'JWT'})+'.'+payload+'.'
+request('/api/v1/workspace',expected=401,bearer=unsigned)
+claims=json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))
+forged=header+'.'+b64({**claims,'exp':claims['exp']+86400})+'.'+signature
+request('/api/v1/workspace',expected=401,bearer=forged)
+print('PASS: JWT issue, wrong API key, raw API key, unsigned and tampered tokens rejected')
 me=request('/api/v1/workspace')
 root='/api/v1/workspaces/'+me['workspace_id']
 device=root+'/devices/'+me['device_id']

@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8883:8883"
+      - "127.0.0.1:8884:8884"   # Task #10: mTLS listener for devices
     volumes:
       - ./config:/mosquitto/config:ro
       - ./secrets:/mosquitto/secrets:ro
@@ -28,6 +29,19 @@ services:
     volumes:
       - ./secrets/ca.crt:/app/ca.crt:ro
       - ./secrets/clients.json:/app/clients.json:ro
+      # Task #10: device-01 client certificate for the mTLS checks
+      - type: bind
+        source: ./secrets/device-01.crt
+        target: /app/device-01.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/device-01.key
+        target: /app/device-01.key
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       broker:
         condition: service_healthy
@@ -37,9 +51,25 @@ services:
     environment:
       MQTT_HOST: broker
       SCENARIO: ${SCENARIO:-normal}
+      # Task #10: the device authenticates with its X.509 certificate (mTLS, port 8884)
+      MQTT_AUTH: mtls
+      MQTT_CLIENT_CERT: /app/device-01.crt
+      MQTT_CLIENT_KEY: /app/device-01.key
     volumes:
       - ./secrets/ca.crt:/app/ca.crt:ro
       - ./secrets/clients.json:/app/clients.json:ro
+      - type: bind
+        source: ./secrets/device-01.crt
+        target: /app/device-01.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/device-01.key
+        target: /app/device-01.key
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       broker:
         condition: service_healthy

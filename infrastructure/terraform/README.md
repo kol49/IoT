@@ -1,6 +1,6 @@
 # Bonus Task #9 — Infrastructure as Code (Terraform)
 
-Terraform configuration that creates the DesignSpace cloud environment on **Azure** and starts the whole project on it with one `terraform apply`. The VM's first boot installs Docker and runs the existing setup steps of the MQTT broker (Task #3), storage (Task #5), REST API (Task #6), dashboard (Task #8) and device simulator (Task #4). No project code is changed.
+Terraform configuration that creates the DesignSpace cloud environment on **Azure** and starts the whole project on it with one `terraform apply`. The VM's first boot installs Docker and runs the existing setup steps of the MQTT broker (Task #3), storage (Task #5), REST API (Task #6), dashboard (Task #8), device simulator (Task #4) and the security setup (Task #10: mTLS, HTTPS, JWT). No project code is changed.
 
 ## Architecture
 
@@ -9,16 +9,16 @@ flowchart LR
     subgraph Azure["Azure resource group rg-designspace-xxxxx"]
         subgraph VNet["VNet 10.20.0.0/16 · subnet 10.20.1.0/24"]
             subgraph VM["Ubuntu VM · Docker"]
-                D[Task 4 simulator] -->|MQTT TLS 8883| M[Task 3 Mosquitto]
+                D[Task 4 simulator] -->|MQTT mTLS 8884| M[Task 3 Mosquitto]
                 M --> I[Task 5 ingest] --> P[(Task 5 PostgreSQL)]
                 A[Task 6 FastAPI] --> P
-                F[Task 8 nginx dashboard] -->|/api| A
+                F[Task 8 nginx HTTPS dashboard] -->|/api, JWT| A
             end
         end
         NSG[NSG: SSH 22 from admin IPs only] --- VM
         IP[Static public IP] --- VM
     end
-    U[Your browser] -->|SSH tunnel to localhost:8080| F
+    U[Your browser] -->|SSH tunnel to https://localhost:8443| F
 ```
 
 | Resource | Terraform | Purpose |
@@ -41,7 +41,7 @@ The course offered Bicep (exercises 12 and 13) and Terraform (exercises 14 and 1
 
 Design decisions:
 
-- **Nothing except SSH is exposed.** In Tasks #3, #6 and #8 the broker, API and dashboard bind to `127.0.0.1`, and PostgreSQL has no published port at all (Task #5). We keep that: the NSG opens only port 22, only for the addresses you list (`0.0.0.0/0` is rejected by validation). The dashboard is reached through an SSH tunnel, so no API token or MQTT traffic crosses the internet unencrypted, and no HTTPS certificate or domain is needed for a demo.
+- **Nothing except SSH is exposed.** In Tasks #3, #6 and #8 the broker, API and dashboard bind to `127.0.0.1`, and PostgreSQL has no published port at all (Task #5). We keep that: the NSG opens only port 22, only for the addresses you list (`0.0.0.0/0` is rejected by validation). The HTTPS dashboard is reached through an SSH tunnel, so neither the API key nor MQTT traffic is exposed to the internet, and no public domain is needed for a demo.
 - **The VM provisions itself.** `cloud-init.sh.tftpl` is rendered with `templatefile()` and passed as `custom_data`, as in exercise 14. It installs Docker from Docker's apt repository, as in exercise 18, clones this repository and runs the documented start commands of each task in dependency order. At the end it runs the existing integration checks of Tasks #3, #5 and #6 and a dashboard request, and writes the results to `/var/lib/designspace/checks.txt`.
 - **Secrets are generated on the VM.** MQTT passwords, TLS certificates, database passwords and the API token are created by the projects' own `setup.sh` scripts on the VM. They never pass through Terraform variables, Git or the state file.
 - **Unique names, configurable size.** A random suffix lets several students deploy into one subscription. `vm_size` defaults to `Standard_B2s` (2 vCPU, 4 GiB), which is enough for the single-workspace prototype; `Standard_D2as_v5` matches the Task #7 application VM.
@@ -109,14 +109,15 @@ The easiest place to run Terraform is **Azure Cloud Shell** (Bash). It has Terra
 
 All commands are printed by `terraform output`.
 
-**Dashboard (Task #8)** — on the computer whose IP you allowed:
+**Dashboard (Tasks #8 and #10)** — on the computer whose IP you allowed:
 
 1. Download `ssh-key.pem` from Cloud Shell (*Manage files → Download*, path `IoT/infrastructure/terraform/ssh-key.pem`).
 2. Restrict it to your user, otherwise `ssh` refuses it:
    - macOS/Linux: `chmod 600 ssh-key.pem`
    - Windows PowerShell: `icacls ssh-key.pem /inheritance:r /grant:r "$($env:USERNAME):(R)"`
 3. Run the `dashboard_tunnel_command` output from the folder with the key, and keep the window open.
-4. Open http://localhost:8080 and paste the token printed by `api_token_command`.
+4. Optional: run `ca_certificate_command` and trust `designspace-ca.crt` as described in the [Task #10 README](../../security/README.md#trust-the-project-ca-in-the-browser), so the browser shows no certificate warning.
+5. Open https://localhost:8443 and paste the API key printed by `api_token_command`; the dashboard exchanges it for a JWT.
 
 The simulator started on the VM (`simulator_scenario`, `dim` in the example) sends readings every 30 seconds. With `dim`, create and activate a profile such as *Sketching* (light 300–750 lx); after five minutes a *Light too low* alert appears.
 
@@ -148,7 +149,7 @@ terraform apply main.destroy.tfplan
 - The Terraform state contains the generated SSH private key. Keep `terraform.tfstate` private; it is ignored by Git, like `ssh-key.pem` and `terraform.tfvars`.
 - The VM accepts key-based SSH only (no passwords), from the listed addresses only.
 - Project secrets live only on the VM, in the ignored `secrets/` folders created by each task's `setup.sh`. The API token is read over SSH when needed.
-- The dashboard uses plain HTTP inside the SSH tunnel. A public deployment would need HTTPS termination and per-customer accounts first; see the Task #6 and Task #7 notes.
+- The dashboard is served over HTTPS (Task #10) and additionally reached through the SSH tunnel. A public deployment would need a certificate from a public CA for its domain and per-customer accounts first; see the Task #6, #7 and #10 notes.
 
 ## References
 

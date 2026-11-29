@@ -223,11 +223,15 @@ class SimulatedDevice:
         self.connected = threading.Event()
         self.simulated_outage = False
 
-        password = json.loads(Path(args.creds).read_text())[args.device_id]
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f'{args.device_id}-sim',
                         protocol=mqtt.MQTTv5)
-        c.tls_set(ca_certs=args.ca)
-        c.username_pw_set(args.device_id, password)
+        if args.auth == 'mtls':
+            # Task #10: mutual TLS - the X.509 client certificate is the device identity (its CN is
+            # the MQTT username for the ACL); no password is sent.
+            c.tls_set(ca_certs=args.ca, certfile=args.client_cert, keyfile=args.client_key)
+        else:
+            c.tls_set(ca_certs=args.ca)
+            c.username_pw_set(args.device_id, json.loads(Path(args.creds).read_text())[args.device_id])
         # Last Will: the broker marks the device offline if it vanishes without saying goodbye.
         c.will_set(self.t_status, self.status_payload('offline', timestamp=False), qos=1, retain=True)
         c.reconnect_delay_set(min_delay=1, max_delay=30)
@@ -246,7 +250,8 @@ class SimulatedDevice:
         if reason.is_failure:
             log(f'connection refused: {reason}')
             return
-        log(f'connected to {self.args.host}:{self.args.port} over TLS as {self.args.device_id}')
+        how = 'mutual TLS (client certificate)' if self.args.auth == 'mtls' else 'TLS + password'
+        log(f'connected to {self.args.host}:{self.args.port} over {how} as {self.args.device_id}')
         client.subscribe([(self.t_config, 1), (self.t_commands, 1)])
         client.publish(self.t_status, self.status_payload('online'), qos=1, retain=True)
         self.connected.set()
@@ -378,9 +383,14 @@ def default_secret(name: str) -> str:
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description='DesignSpace MQTT device simulator (Task #4)')
     p.add_argument('--host', default=os.environ.get('MQTT_HOST', 'localhost'))
-    p.add_argument('--port', type=int, default=int(os.environ.get('MQTT_PORT', '8883')))
+    p.add_argument('--auth', choices=['password', 'mtls'], default=os.environ.get('MQTT_AUTH', 'password'),
+                   help='password: TLS + username/password on port 8883; mtls: client certificate on port 8884 (Task #10)')
+    p.add_argument('--port', type=int, default=int(os.environ['MQTT_PORT']) if os.environ.get('MQTT_PORT') else None,
+                   help='default 8883 for password, 8884 for mtls')
     p.add_argument('--ca', default=os.environ.get('MQTT_CA', default_secret('ca.crt')))
     p.add_argument('--creds', default=os.environ.get('MQTT_CREDS', default_secret('clients.json')))
+    p.add_argument('--client-cert', default=os.environ.get('MQTT_CLIENT_CERT', default_secret('device-01.crt')))
+    p.add_argument('--client-key', default=os.environ.get('MQTT_CLIENT_KEY', default_secret('device-01.key')))
     p.add_argument('--device-id', default='device-01')
     p.add_argument('--workspace-id', default='studio-01')
     p.add_argument('--interval', type=int, default=30,
@@ -390,9 +400,15 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if not MIN_INTERVAL_S <= args.interval <= MAX_INTERVAL_S:
         p.error(f'--interval must be {MIN_INTERVAL_S}-{MAX_INTERVAL_S}')
-    for path in (args.ca, args.creds):
+    if args.port is None:
+        args.port = 8884 if args.auth == 'mtls' else 8883
+    for path in (args.ca, args.creds) if args.auth == 'password' else (args.ca,):
         if not Path(path).exists():
             p.error(f'{path} not found - run infrastructure/mqtt/setup.sh first (Task #3)')
+    if args.auth == 'mtls':
+        for path in (args.client_cert, args.client_key):
+            if not Path(path).is_file():
+                p.error(f'{path} not found - run security/setup.sh first (Task #10)')
     return args
 
 

@@ -21,9 +21,17 @@ services:
       PGHOST: db
       PGDATABASE: designspace
       PGUSER: designspace_api
+      JWT_TTL_MINUTES: "15"
     volumes:
       - ./secrets/db-password:/run/secrets/api_password:ro
       - ./secrets/accounts.json:/run/secrets/accounts.json:ro
+      # Task #10: JWT signing key created by security/setup.sh
+      - type: bind
+        source: ./secrets/jwt-signing-key
+        target: /run/secrets/jwt_key
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [storage, web]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]

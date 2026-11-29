@@ -42,20 +42,23 @@ step "Cloning ${repository_url} (${repository_ref})"
 git clone --depth 1 --branch "${repository_ref}" "${repository_url}" "$APP_DIR"
 cd "$APP_DIR"
 
-step "Task #3: MQTT broker"
+step "Generating credentials (Tasks #3, #5, #6) and security material (Task #10: mTLS, HTTPS, JWT)"
 sh infrastructure/mqtt/setup.sh
+sh infrastructure/storage/setup.sh
+sh services/api/setup.sh
+sh security/setup.sh
+
+step "Task #3: MQTT broker (TLS 8883, mTLS 8884)"
 docker compose -f infrastructure/mqtt/compose.yaml up -d --wait broker
 
 step "Task #5: PostgreSQL storage and MQTT ingestion"
-sh infrastructure/storage/setup.sh
 docker compose -f infrastructure/storage/compose.yaml up -d --build --wait
 
-step "Task #6: REST API"
-sh services/api/setup.sh
+step "Task #6: REST API (JWT)"
 docker compose -f services/api/compose.yaml --profile tools run --rm migrate
 docker compose -f services/api/compose.yaml up -d --build --wait api
 
-step "Task #8: dashboard"
+step "Task #8: dashboard (HTTPS 8443)"
 docker compose -f services/frontend/compose.yaml up -d --wait
 
 if [ "${simulator_scenario}" != "none" ]; then
@@ -72,10 +75,10 @@ run_check() {
   name=$1; shift
   if "$@" >>"$LOG" 2>&1; then echo "PASS $name" >> "$CHECKS"; else echo "FAIL $name" >> "$CHECKS"; fi
 }
-run_check "Task 3 MQTT" docker compose -f infrastructure/mqtt/compose.yaml --profile tools run --build --rm client test
+run_check "Task 3/10 MQTT TLS + mTLS" docker compose -f infrastructure/mqtt/compose.yaml --profile tools run --build --rm client test
 run_check "Task 5 storage" docker compose -f infrastructure/storage/compose.yaml --profile tools run --build --rm check
-run_check "Task 6 API" docker compose -f services/api/compose.yaml --profile tools run --build --rm check
-run_check "Task 8 dashboard" curl -fsS -o /dev/null http://127.0.0.1:8080/
+run_check "Task 6/10 API + JWT" docker compose -f services/api/compose.yaml --profile tools run --build --rm check
+run_check "Task 8/10 HTTPS dashboard" curl -fsS -o /dev/null --cacert infrastructure/mqtt/secrets/ca.crt https://localhost:8443/
 cat "$CHECKS"
 
 # The administrator account owns the checkout, so it can run the documented commands and read the API token.

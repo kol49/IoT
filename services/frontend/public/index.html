@@ -14,9 +14,9 @@
     <form id="login-form" class="card login-card" autocomplete="off">
       <p class="brand">DesignSpace</p>
       <h1>Workspace dashboard</h1>
-      <p class="muted">Paste the API token created by <code>services/api/setup.sh</code>
-        (<code>services/api/secrets/token</code>). It is kept only for this browser tab.</p>
-      <label for="token">API token</label>
+      <p class="muted">Paste the API key created by <code>services/api/setup.sh</code>
+        (<code>services/api/secrets/token</code>). It is exchanged for a short-lived JWT and is not stored.</p>
+      <label for="token">API key</label>
       <input id="token" name="token" type="password" required spellcheck="false">
       <p id="login-error" class="error" role="alert" hidden></p>
       <button type="submit" class="primary">Sign in</button>
@@ -77,7 +77,7 @@
 
     <footer class="footer muted small">
       Data refreshes every 15 seconds. Light readings describe the sensor's position and do not measure display
-      calibration or colour accuracy. <span id="simulated-note"></span>
+      calibration or colour accuracy. <span id="simulated-note"></span> <span id="session-note"></span>
     </footer>
   </div>
 

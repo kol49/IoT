@@ -6,7 +6,7 @@ A desk-mounted sensor measures ambient light, temperature, and humidity. A dashb
 
 ## Project status
 
-Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. A web dashboard displays current conditions, 24-hour history, status and alerts, and manages activity profiles through the API. Terraform code creates the Azure environment and starts the whole stack on a VM. Real sensor firmware and full account/device provisioning remain planned.
+Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. A web dashboard displays current conditions, 24-hour history, status and alerts, and manages activity profiles through the API. Terraform code creates the Azure environment and starts the whole stack on a VM. The system is secured with TLS (MQTTS and HTTPS), mTLS device certificates and JWT authentication for the REST API. Real sensor firmware and full account/device provisioning remain planned.
 
 ## Documentation
 
@@ -25,6 +25,8 @@ Business context, C4 architecture, Docker-based MQTT infrastructure, and a devic
 - [Task #8 — Frontend dashboard](services/frontend/README.md): browser dashboard for current readings, 24-hour history with gaps, sensor status, alerts, and profile management on top of the REST API; Docker/nginx deployment, mock API, and browser tests.
 
 - [Bonus Task #9 — Infrastructure as Code](infrastructure/terraform/README.md): Terraform for an Azure VM, network and SSH-only security group; first-boot provisioning starts the MQTT broker, storage, API, dashboard and simulator.
+
+- [Bonus Task #10 — Security](security/README.md): TLS for MQTT and the HTTPS dashboard, mTLS device certificates on the MQTT broker, and JWT authentication for the REST API.
 
 ## C4 architecture diagrams
 

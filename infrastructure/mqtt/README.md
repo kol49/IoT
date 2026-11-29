@@ -44,7 +44,7 @@ docker-compose ps
 
 Setup creates a development CA, a one-year server certificate for `broker`, `localhost`, and `127.0.0.1`, random passwords, and a Mosquitto password hash file. All generated material stays in ignored `secrets/`. Re-running setup refuses to overwrite existing credentials. The private CA key and client credentials are host-private; broker-readable files are protected by the enclosing host directory's permissions.
 
-The broker listens on **localhost:8883**, with TLS 1.2 or later. Anonymous connections and plain MQTT on port 1883 are disabled. Docker clients connect to `broker:8883` on the Compose network. A certificate-trusting host client can use `localhost:8883`.
+The broker listens on **localhost:8883**, with TLS 1.2 or later. Anonymous connections and plain MQTT on port 1883 are disabled. Since Bonus Task #10 a second listener on **localhost:8884** requires a client certificate signed by the project CA (mTLS); the certificate's CN is used as the username for the ACL. Run `sh security/setup.sh` to issue the device certificate before the integration test ([Task #10](../../security/README.md#2-mtls-device-certificates-on-mqtts)). Docker clients connect to `broker:8883` on the Compose network. A certificate-trusting host client can use `localhost:8883`.
 
 ## Verify the infrastructure
 

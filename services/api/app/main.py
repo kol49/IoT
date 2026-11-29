@@ -1,6 +1,5 @@
-import hashlib
-import hmac
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
@@ -14,11 +13,15 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from logic import fresh, status, alerts as evaluate_alerts
+from auth import AuthError, account_for_api_key, issue_token, load_signing_key, verify_token
 
 app=FastAPI(title='DesignSpace REST API', version='1.0.0',
- description='Task #6: authenticated workspace readings, history, status, profiles, and in-app alerts.')
+ description='Task #6: authenticated workspace readings, history, status, profiles, and in-app alerts. Task #10: JWT bearer authentication.')
 bearer=HTTPBearer(auto_error=False)
 accounts=json.loads(Path('/run/secrets/accounts.json').read_text())
+# Task #10: business routes accept only short-lived JWTs issued by /api/v1/auth/token.
+JWT_KEY=load_signing_key(Path('/run/secrets/jwt_key').read_text())
+JWT_TTL=timedelta(minutes=int(os.environ.get('JWT_TTL_MINUTES','15')))
 
 
 def db():
@@ -28,10 +31,10 @@ def db():
 
 def account(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
     if credentials and credentials.scheme.lower() == 'bearer':
-        digest=hashlib.sha256(credentials.credentials.encode()).hexdigest()
-        for item in accounts:
-            if hmac.compare_digest(digest, item['token_sha256']):
-                return item
+        try:
+            return verify_token(credentials.credentials, JWT_KEY, accounts)
+        except AuthError as exc:
+            raise HTTPException(401,str(exc),headers={'WWW-Authenticate':'Bearer error="invalid_token"'})
     raise HTTPException(401,'Valid bearer token required',headers={'WWW-Authenticate':'Bearer'})
 
 
@@ -94,6 +97,21 @@ def ready():
         conn.execute('SELECT id FROM api_profiles LIMIT 1')
         conn.execute('SELECT reading_id FROM telemetry LIMIT 1')
     return {'status':'ready'}
+
+
+class TokenRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    api_key: str=Field(min_length=1,max_length=200)
+
+
+@app.post('/api/v1/auth/token', tags=['Authentication'])
+def create_token(body:TokenRequest):
+    """Exchange the account API key for a short-lived JWT (Task #10)."""
+    user=account_for_api_key(accounts, body.api_key)
+    if not user:
+        raise HTTPException(401,'Invalid API key')
+    token,expires_in=issue_token(user, JWT_KEY, JWT_TTL)
+    return {'access_token':token,'token_type':'bearer','expires_in':expires_in}
 
 
 @app.get('/api/v1/workspace', tags=['Workspace'])

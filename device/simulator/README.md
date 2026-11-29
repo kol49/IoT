@@ -75,6 +75,8 @@ docker compose restart broker
 
 **Terminal 1: the device**
 
+Since Bonus Task #10 the Compose `device` service authenticates with its **X.509 client certificate (mTLS, port 8884)** instead of a password. Run `sh security/setup.sh` once from the repository root to issue the certificate ([Task #10](../../security/README.md#2-mtls-device-certificates-on-mqtts)).
+
 ```bash
 docker compose --profile tools run --build --rm device
 docker compose --profile tools run --rm device --scenario dim --interval 10
@@ -97,7 +99,8 @@ Without Docker for the clients, run them with Python 3.10+ on the host from `dev
 
 ```bash
 pip install -r requirements.txt
-python designspace_device.py --scenario dim
+python designspace_device.py --scenario dim                 # TLS + password on localhost:8883
+python designspace_device.py --auth mtls --scenario dim     # client certificate on localhost:8884 (Task #10)
 python cloud_console.py profile Sketching --light 300 750 --temp 20 24 --humidity 40 60
 ```
 

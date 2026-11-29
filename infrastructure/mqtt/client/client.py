@@ -1,6 +1,7 @@
 """DesignSpace MQTT 5 simulator and integration checks (TLS + topic ACLs)."""
 import json
 import os
+import ssl
 import sys
 import threading
 import time
@@ -35,6 +36,25 @@ def connect(user=None, password=None, accepted=True):
         close(client)
         raise AssertionError(f'Unexpected connection result: {codes[0]}')
     return client
+
+
+def connect_cert(certfile=None, keyfile=None):
+    """Task #10: connect to the mTLS listener (8884). Returns the client, or None if rejected."""
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
+                         client_id=f'designspace-{uuid.uuid4().hex[:12]}', protocol=mqtt.MQTTv5)
+    client.tls_set(ca_certs='/app/ca.crt', certfile=certfile, keyfile=keyfile)
+    ready = threading.Event()
+    codes = []
+    client.on_connect = lambda c, u, f, reason, p: (codes.append(reason), ready.set())
+    try:
+        client.connect(HOST, 8884, keepalive=30)
+    except (ssl.SSLError, OSError):
+        return None                      # TLS handshake refused (TLS 1.2)
+    client.loop_start()
+    if ready.wait(5) and not codes[0].is_failure:
+        return client
+    client.loop_stop()                   # TLS 1.3 reports a missing certificate after the handshake
+    return None
 
 
 def close(client):
@@ -122,6 +142,20 @@ def test():
         publish(device, commands, sample(), allowed=False)
         publish(device, f'{base}/config', sample(), allowed=False)
         print('PASS: device cannot publish its own commands or configuration')
+        # Task #10: mutual TLS. The device certificate (CN=device-01) replaces the password.
+        assert connect_cert() is None, 'mTLS listener accepted a client without a certificate'
+        device_mtls = connect_cert('/app/device-01.crt', '/app/device-01.key')
+        assert device_mtls, 'mTLS listener rejected the device-01 certificate'
+        clients.append(device_mtls)
+        received.clear()
+        messages.clear()
+        backend.on_message = lambda c, u, m: m.topic == TOPIC and (messages.append(m.payload.decode()), received.set())
+        payload = sample()
+        publish(device_mtls, TOPIC, payload)
+        assert received.wait(10) and payload in messages, 'mTLS telemetry did not reach backend'
+        publish(device_mtls, TOPIC.replace('device-01', 'device-02'), sample(), allowed=False)
+        print('PASS: mTLS - no certificate rejected; device-01 certificate publishes telemetry, '
+              'ACL applied to certificate identity')
         print('ALL MQTT CHECKS PASSED')
     finally:
         for client in clients:

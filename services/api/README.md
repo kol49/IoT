@@ -16,19 +16,21 @@ The migration creates profile tables and a dedicated API database role without r
 
 Open [Swagger UI](http://localhost:8000/docs) or [OpenAPI JSON](http://localhost:8000/openapi.json). The service binds to `127.0.0.1:8000`. Public health checks and API documentation contain no workspace readings; business endpoints require authentication.
 
-The generated bearer token is in `services/api/secrets/token`. Copy its contents into Swagger's **Authorize** dialog. Do not commit it. Server authentication uses SHA-256 token hashes in `accounts.json`; the raw token is not mounted into the server.
+The generated account API key is in `services/api/secrets/token`. Since Bonus Task #10 it is only a login credential: exchange it at `POST /api/v1/auth/token` for a short-lived **JWT** and send that JWT as the bearer token (in Swagger: run *Create Token*, then paste `access_token` into **Authorize**). Run `sh security/setup.sh` once before starting the API; it creates the JWT signing key. Do not commit either. Server authentication uses SHA-256 key hashes in `accounts.json`; the raw key is not mounted into the server. See [Task #10](../../security/README.md#3-jwt-for-the-rest-api).
 
 Example from a local terminal:
 
 ```bash
-API_TOKEN="$(cat services/api/secrets/token)"
-curl --fail -H "Authorization: Bearer $API_TOKEN" http://localhost:8000/api/v1/workspace
-curl --fail -H "Authorization: Bearer $API_TOKEN" \
+API_KEY="$(cat services/api/secrets/token)"
+JWT="$(curl --fail -s -H 'Content-Type: application/json' -d "{\"api_key\": \"$API_KEY\"}" \
+  http://localhost:8000/api/v1/auth/token | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
+curl --fail -H "Authorization: Bearer $JWT" http://localhost:8000/api/v1/workspace
+curl --fail -H "Authorization: Bearer $JWT" \
   'http://localhost:8000/api/v1/workspaces/studio-01/devices/device-01/readings?limit=10'
-unset API_TOKEN
+unset API_KEY JWT
 ```
 
-Local HTTP is intended only for loopback development. A remote deployment needs HTTPS termination before using these bearer tokens. Database communication remains on the internal Docker network, as in Task #5.
+Port 8000 is plain HTTP on loopback for development and Swagger. Browsers reach the API through the Task #8 dashboard over HTTPS (Task #10). Database communication remains on the internal Docker network, as in Task #5.
 
 ## Endpoints
 

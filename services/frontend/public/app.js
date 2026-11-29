@@ -2,6 +2,10 @@
  * Dependency-free browser client for the Task #6 REST API (/api/v1).
  * Shows current conditions, 24-hour history, device status, alerts, and manages activity profiles.
  * All text is inserted with textContent; nothing from the API is parsed as HTML.
+ *
+ * Task #10: the API key typed at sign-in is exchanged for a short-lived JWT
+ * (POST /api/v1/auth/token). Only the JWT is sent with API requests and kept in sessionStorage;
+ * the API key stays in memory for this page only, to renew the JWT before it expires.
  */
 'use strict';
 
@@ -10,6 +14,8 @@ const HISTORY_MS = 60000;       // history is heavier; refresh once a minute
 const GAP_S = 90;               // break chart lines where readings are missing (no zero-filling)
 const PAGE = 1000;              // API maximum page size
 const MAX_PAGES = 30;           // safety cap for 24 h at short simulator intervals
+const RENEW_BEFORE_S = 60;      // renew the JWT one minute before it expires
+const SESSION_KEY = 'designspace-jwt';
 
 const MEASUREMENTS = [
   { key: 'illuminance_lux', label: 'Light', unit: 'lx', digits: 0, color: '--light', bounds: [0, 65535] },
@@ -18,7 +24,7 @@ const MEASUREMENTS = [
 ];
 
 const state = {
-  token: null, me: null, device: null, profiles: [], active: null, alerts: [],
+  token: null, tokenExpires: 0, apiKey: null, renewing: null, renewTimer: null, me: null, device: null, profiles: [], active: null, alerts: [],
   history: [], historyTruncated: false, editing: null, timers: [],
 };
 
@@ -55,7 +61,7 @@ function describeDetail(detail) {
   return typeof detail === 'string' ? detail : 'Request failed';
 }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body } = {}, retried = false) {
   const headers = { Authorization: 'Bearer ' + state.token };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
@@ -65,13 +71,54 @@ async function api(path, { method = 'GET', body } = {}) {
     throw new ApiError(0, 'Cannot reach the API. Is the Task #6 service running?');
   }
   if (response.status === 401) {
-    signOut('Your token was not accepted. Please sign in again.');
+    // Expired or rejected JWT: get a fresh one once if the API key is still in memory.
+    if (!retried && state.apiKey && await renewToken().catch(() => false)) {
+      return api(path, { method, body }, true);
+    }
+    signOut('Your session has expired. Please sign in again.');
     throw new ApiError(401, 'Unauthorized');
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, describeDetail(data && data.detail));
   return data;
+}
+
+/* Exchange the API key for a JWT (Task #10). Returns true on success, false if the key is rejected. */
+async function requestToken(apiKey) {
+  let response;
+  try {
+    response = await fetch('/api/v1/auth/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ api_key: apiKey }) });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the API. Is the Task #6 service running?');
+  }
+  if (response.status === 401 || response.status === 422) return false;
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || !data.access_token) throw new ApiError(response.status, describeDetail(data && data.detail));
+  setToken(data.access_token, Date.now() + data.expires_in * 1000);
+  return true;
+}
+
+function setToken(token, expiresAt) {
+  state.token = token;
+  state.tokenExpires = expiresAt;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token, expiresAt })); } catch { /* storage unavailable */ }
+  clearTimeout(state.renewTimer);
+  if (state.apiKey) {
+    const delay = Math.max(5000, expiresAt - Date.now() - RENEW_BEFORE_S * 1000);
+    state.renewTimer = setTimeout(() => renewToken().catch(() => {}), delay);
+  }
+  const until = $('session-note');
+  if (until) until.textContent = `Signed in with a JWT valid until ${fmtTime(expiresAt)}.`;
+}
+
+function renewToken() {
+  if (!state.apiKey) return Promise.resolve(false);
+  if (!state.renewing) {
+    state.renewing = requestToken(state.apiKey).finally(() => { state.renewing = null; });
+  }
+  return state.renewing;
 }
 
 const root = () => `/api/v1/workspaces/${encodeURIComponent(state.me.workspace_id)}`;
@@ -430,25 +477,40 @@ function stopTimers() { state.timers.forEach(clearInterval); state.timers = []; 
 
 function signOut(message) {
   stopTimers();
-  try { sessionStorage.removeItem('designspace-token'); } catch { /* storage unavailable */ }
-  Object.assign(state, { token: null, me: null, device: null, profiles: [], active: null, alerts: [], history: [] });
+  clearTimeout(state.renewTimer);
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* storage unavailable */ }
+  Object.assign(state, { token: null, tokenExpires: 0, apiKey: null, renewing: null, renewTimer: null,
+    me: null, device: null, profiles: [], active: null, alerts: [], history: [] });
   $('app-view').hidden = true;
   $('login-view').hidden = false;
   $('login-error').textContent = message || '';
   $('login-error').hidden = !message;
 }
 
-async function start(token) {
-  state.token = token;
+async function signIn(apiKey) {
+  state.apiKey = apiKey;
+  try {
+    if (!(await requestToken(apiKey))) {
+      signOut('This API key was not accepted.');
+      return;
+    }
+  } catch (err) {
+    signOut(err.message);
+    return;
+  }
+  await start();
+}
+
+async function start() {
   try {
     state.me = await api('/api/v1/workspace');
   } catch (err) {
     if (err.status !== 401) signOut(err.message);
     return;
   }
-  try { sessionStorage.setItem('designspace-token', token); } catch { /* storage unavailable */ }
   $('login-view').hidden = true;
   $('app-view').hidden = false;
+  setToken(state.token, state.tokenExpires);   // shows the session note now that the time zone is known
   await refresh({ history: true });
   stopTimers();
   state.timers.push(setInterval(() => refresh(), POLL_MS));
@@ -458,9 +520,9 @@ async function start(token) {
 document.addEventListener('DOMContentLoaded', () => {
   $('login-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const token = $('token').value.trim();
+    const apiKey = $('token').value.trim();
     $('token').value = '';
-    if (token) start(token);
+    if (apiKey) signIn(apiKey);
   });
   $('logout').addEventListener('click', () => signOut());
   $('refresh').addEventListener('click', () => refresh({ history: true }));
@@ -468,7 +530,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('profile-cancel').addEventListener('click', () => $('profile-dialog').close());
   $('profile-form').addEventListener('submit', saveProfile);
 
+  // After a page reload only the JWT is available; reuse it until it expires.
   let saved = null;
-  try { saved = sessionStorage.getItem('designspace-token'); } catch { /* storage unavailable */ }
-  if (saved) start(saved); else signOut();
+  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { /* storage unavailable */ }
+  if (saved && saved.token && saved.expiresAt > Date.now() + 10000) {
+    state.token = saved.token;
+    state.tokenExpires = saved.expiresAt;
+    start();
+  } else {
+    signOut();
+  }
 });

@@ -43,8 +43,8 @@ resource "azurerm_public_ip" "app" {
   tags                = var.tags
 }
 
-# Only SSH from the listed addresses is allowed in. MQTT (8883), PostgreSQL, the API (8000)
-# and the dashboard (8080) stay bound to the VM's loopback/internal Docker networks and are
+# Only SSH from the listed addresses is allowed in. MQTT (8883/8884), PostgreSQL, the API (8000)
+# and the HTTPS dashboard (8443) stay bound to the VM's loopback/internal Docker networks and are
 # reached through an SSH tunnel, as in the Task #3, #5, #6 and #8 local setups.
 resource "azurerm_network_security_group" "app" {
   name                = "nsg-${local.name}"

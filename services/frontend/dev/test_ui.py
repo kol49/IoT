@@ -2,8 +2,10 @@
 
 Start a fresh mock first:  python services/frontend/dev/mock_api.py
 Then:                      python services/frontend/dev/test_ui.py [http://127.0.0.1:8090]
+JWT renewal (optional):    python services/frontend/dev/mock_api.py --port 8091 --jwt-ttl 66
+                           python services/frontend/dev/test_ui.py http://127.0.0.1:8090 http://127.0.0.1:8091
 It expects the fresh mock's state (online sensor, no profiles yet); for the real stack use the manual checklist in the README.
-Requires: pip install playwright && playwright install chromium
+Requires: pip install playwright PyJWT && playwright install chromium
 """
 import os, re, sys
 from pathlib import Path
@@ -12,6 +14,7 @@ TOKEN = os.environ.get('DS_TOKEN', 'demo-token')
 from playwright.sync_api import sync_playwright, expect
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8090'
+RENEW_URL = sys.argv[2] if len(sys.argv) > 2 else None   # optional mock started with --jwt-ttl 66
 errors = []
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME') or None)
@@ -23,9 +26,23 @@ with sync_playwright() as p:
     page.fill('#token', 'wrong')
     page.get_by_role('button', name='Sign in').click()
     expect(page.locator('#login-error')).to_contain_text('not accepted')
-    print('PASS: wrong token rejected')
+    print('PASS: wrong API key rejected')
     page.fill('#token', TOKEN); page.get_by_role('button', name='Sign in').click()
     expect(page.locator('#app-view')).to_be_visible()
+    # Task #10: the API key is exchanged for a JWT; only the JWT is stored and sent.
+    stored = page.evaluate("JSON.stringify(Object.assign({}, sessionStorage, localStorage))")
+    assert TOKEN not in stored, 'API key must not be stored in the browser'
+    jwt = page.evaluate("JSON.parse(sessionStorage.getItem('designspace-jwt')).token")
+    assert jwt.count('.') == 2, jwt
+    expect(page.locator('#session-note')).to_contain_text('JWT valid until')
+    me = BASE + '/api/v1/workspace'
+    assert page.request.get(me, headers={'Authorization': 'Bearer ' + jwt}).status == 200
+    assert page.request.get(me, headers={'Authorization': 'Bearer ' + TOKEN}).status == 401
+    assert page.request.get(me, headers={'Authorization': 'Bearer ' + jwt[:-3] + 'abc'}).status == 401
+    print('PASS: API key exchanged for JWT; JWT accepted, raw API key and tampered JWT rejected; key not stored')
+    page.reload()
+    expect(page.locator('#app-view')).to_be_visible()
+    print('PASS: page reload keeps the session with the stored JWT')
     expect(page.locator('#device-status')).to_have_text('Sensor online')
     expect(page.locator('.metric')).to_have_count(3)
     expect(page.locator('.chart svg path.line')).to_have_count(3)
@@ -88,7 +105,19 @@ with sync_playwright() as p:
     expect(m.locator('[data-profile="Late evening review"] .pill')).to_have_text('Active')
     m.screenshot(path=str(OUT / 'check-mobile.png'), full_page=True)
     page.click('#logout'); expect(page.locator('#login-view')).to_be_visible()
-    print('PASS: sign out')
+    assert page.evaluate("sessionStorage.getItem('designspace-jwt')") is None
+    print('PASS: sign out clears the JWT')
+    if RENEW_URL:   # mock started with --jwt-ttl 66: the dashboard renews 60 s before expiry
+        r = b.new_page(locale='en-GB', timezone_id='Europe/Warsaw')
+        r.goto(RENEW_URL); r.fill('#token', TOKEN); r.get_by_role('button', name='Sign in').click()
+        expect(r.locator('.metric')).to_have_count(3)
+        first = r.evaluate("JSON.parse(sessionStorage.getItem('designspace-jwt')).token")
+        r.wait_for_timeout(9000)
+        second = r.evaluate("JSON.parse(sessionStorage.getItem('designspace-jwt')).token")
+        assert first != second, 'JWT was not renewed before expiry'
+        r.get_by_role('button', name='Refresh').click()
+        expect(r.locator('#app-view')).to_be_visible()
+        print('PASS: JWT renewed automatically before expiry')
     b.close()
 print('console errors:', errors)
 assert not [e for e in errors if 'status of 401' not in e and 'status of 409' not in e], errors
