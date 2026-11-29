@@ -6,7 +6,7 @@ A desk-mounted sensor measures ambient light, temperature, and humidity. A dashb
 
 ## Project status
 
-Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. Real sensor firmware, full account/device provisioning, and the graphical dashboard remain planned.
+Business context, C4 architecture, Docker-based MQTT infrastructure, and a device simulator that sends readings and receives configuration and commands over MQTT are available. PostgreSQL storage and an MQTT ingestion service persist sensor readings. A Docker REST API exposes readings, history, status, profiles, and computed deviation alerts. A web dashboard displays current conditions, 24-hour history, status and alerts, and manages activity profiles through the API. Real sensor firmware and full account/device provisioning remain planned.
 
 ## Documentation
 
@@ -21,6 +21,8 @@ Business context, C4 architecture, Docker-based MQTT infrastructure, and a devic
 - [Task #6 — Web server and REST API](services/api/README.md): FastAPI, bearer authentication, workspace queries, profiles, alerts, and OpenAPI documentation.
 
 - [Task #7 — Cloud cost calculator](docs/costs/README.md): Azure budget for 1,000 devices and 300 customers, itemized rates, workload assumptions, and reproducible calculations.
+
+- [Task #8 — Frontend dashboard](services/frontend/README.md): browser dashboard for current readings, 24-hour history with gaps, sensor status, alerts, and profile management on top of the REST API; Docker/nginx deployment, mock API, and browser tests.
 
 ## C4 architecture diagrams
 

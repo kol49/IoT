@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DesignSpace — Workspace dashboard</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Sign-in: the provisioned bearer token from services/api/secrets/token -->
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="card login-card" autocomplete="off">
+      <p class="brand">DesignSpace</p>
+      <h1>Workspace dashboard</h1>
+      <p class="muted">Paste the API token created by <code>services/api/setup.sh</code>
+        (<code>services/api/secrets/token</code>). It is kept only for this browser tab.</p>
+      <label for="token">API token</label>
+      <input id="token" name="token" type="password" required spellcheck="false">
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button type="submit" class="primary">Sign in</button>
+    </form>
+  </main>
+
+  <div id="app-view" hidden>
+    <header class="topbar">
+      <div>
+        <p class="brand">DesignSpace</p>
+        <h1 id="workspace-name">Workspace</h1>
+        <p class="muted small" id="workspace-meta"></p>
+      </div>
+      <div class="topbar-right">
+        <div id="device-status" class="status" role="status" aria-live="polite"></div>
+        <button id="refresh" type="button" class="ghost" title="Refresh now">Refresh</button>
+        <button id="logout" type="button" class="ghost">Sign out</button>
+      </div>
+    </header>
+
+    <p id="banner" class="banner" role="alert" hidden></p>
+
+    <main class="grid">
+      <section class="card span-3" aria-labelledby="now-title">
+        <div class="section-head">
+          <h2 id="now-title">Current conditions</h2>
+          <p class="muted small" id="active-summary"></p>
+        </div>
+        <div id="current" class="metrics"></div>
+      </section>
+
+      <section class="card span-2" aria-labelledby="history-title">
+        <div class="section-head">
+          <h2 id="history-title">Last 24 hours</h2>
+          <p class="muted small" id="history-meta"></p>
+        </div>
+        <div id="charts" class="charts"></div>
+      </section>
+
+      <section class="card" aria-labelledby="alerts-title">
+        <div class="section-head">
+          <h2 id="alerts-title">Alerts</h2>
+          <p class="muted small">Five minutes outside the active profile</p>
+        </div>
+        <ul id="alerts" class="alerts"></ul>
+      </section>
+
+      <section class="card span-3" aria-labelledby="profiles-title">
+        <div class="section-head">
+          <h2 id="profiles-title">Activity profiles</h2>
+          <button id="new-profile" type="button" class="primary">New profile</button>
+        </div>
+        <p class="muted small">Your own preferred ranges for an activity. Exactly one profile can be active;
+          activating or editing it restarts alert evaluation.</p>
+        <div id="profiles" class="profiles"></div>
+      </section>
+    </main>
+
+    <footer class="footer muted small">
+      Data refreshes every 15 seconds. Light readings describe the sensor's position and do not measure display
+      calibration or colour accuracy. <span id="simulated-note"></span>
+    </footer>
+  </div>
+
+  <dialog id="profile-dialog" aria-labelledby="profile-dialog-title">
+    <form id="profile-form" method="dialog" novalidate>
+      <h2 id="profile-dialog-title">New profile</h2>
+      <label for="pf-name">Name</label>
+      <input id="pf-name" name="name" maxlength="40" required placeholder="e.g. Sketching">
+      <fieldset>
+        <legend>Light (lx)</legend>
+        <label>Min <input name="illuminance_lux.min" type="number" step="any" min="0" max="65535" required></label>
+        <label>Max <input name="illuminance_lux.max" type="number" step="any" min="0" max="65535" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>Temperature (°C)</legend>
+        <label>Min <input name="temperature_c.min" type="number" step="any" min="-40" max="125" required></label>
+        <label>Max <input name="temperature_c.max" type="number" step="any" min="-40" max="125" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>Humidity (%)</legend>
+        <label>Min <input name="humidity_percent.min" type="number" step="any" min="0" max="100" required></label>
+        <label>Max <input name="humidity_percent.max" type="number" step="any" min="0" max="100" required></label>
+      </fieldset>
+      <p id="profile-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="profile-cancel" class="ghost">Cancel</button>
+        <button type="submit" class="primary" id="profile-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
