@@ -1,0 +1,8 @@
+# Files used inside Linux containers or by sh must keep LF line endings,
+# even when the repo is cloned on Windows (core.autocrlf=true).
+*.sh text eol=lf
+*.py text eol=lf
+*.conf text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+infrastructure/mqtt/config/acl text eol=lf
